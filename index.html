@@ -239,7 +239,9 @@ $('#layers').addEventListener('input',e=>{
 
 /* ---------- microphone ---------- */
 const WORKLET=`class R extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice());return true}}registerProcessor('rec-proc',R);`;
+let micCache=null;
 async function openMic(){
+  if(micCache&&micCache.stream.getTracks().every(t=>t.readyState==='live')){micCache.chunks=[];micCache.capturing=false;return micCache}
   const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
   const src=ctx.createMediaStreamSource(stream);
   const sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
@@ -255,7 +257,8 @@ async function openMic(){
     node.onaudioprocess=e=>onData(new Float32Array(e.inputBuffer.getChannelData(0)));
   }
   src.connect(node);node.connect(sink);
-  m.close=()=>{try{src.disconnect();node.disconnect();sink.disconnect()}catch(e){}stream.getTracks().forEach(t=>t.stop())};
+  m.close=()=>{try{src.disconnect();node.disconnect();sink.disconnect()}catch(e){}stream.getTracks().forEach(t=>t.stop());micCache=null};
+  micCache=m;
   return m;
 }
 
@@ -282,17 +285,24 @@ async function beginRecording(){
     video.play().catch(e=>{toast('Could not start the video: '+e.message);s.cancelled=true;res()});
   });
   if(s.cancelled){await finishRecording();return}
+  let lastT=video.currentTime,still=0;
+  s.watch=setInterval(()=>{
+    if(!session||video.ended)return;
+    if(video.paused){video.play().catch(()=>{});return}
+    if(Math.abs(video.currentTime-lastT)<0.01){if(++still>=3){still=0;const t=video.currentTime;video.pause();video.currentTime=t;video.play().catch(()=>{})}}else still=0;
+    lastT=video.currentTime;
+  },500);
   s.onEnd=()=>finishRecording();
   video.addEventListener('ended',s.onEnd,{once:true});
 }
 async function finishRecording(){
   const s=session;if(!s)return;
-  session=null;s.cancelled=true;
+  session=null;s.cancelled=true;clearInterval(s.watch);
   $('#count').style.display='none';
   if(s.onEnd)video.removeEventListener('ended',s.onEnd);
   s.mic.capturing=false;video.pause();
   await sleep(120);
-  s.mic.close();
+  clearInterval(s.watch);
   const total=s.mic.chunks.reduce((a,c)=>a+c.length,0);
   setRecUI(false);releaseWake();$('#exportBtn').disabled=!duration;
   if(!s.started||total<ctx.sampleRate*0.3){toast('Nothing was recorded.');return}
@@ -375,6 +385,7 @@ async function exportVideo(){
   $('#level').style.width=Math.min(100,level*160)+'%';level*=0.9;
   requestAnimationFrame(loop);
 })();
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&micCache&&!session)micCache.close()});
 window.addEventListener('beforeunload',e=>{if(layers.length){e.preventDefault();e.returnValue=''}});
 </script>
 </body>
