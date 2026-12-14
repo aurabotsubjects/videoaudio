@@ -1,0 +1,370 @@
+<!DOCTYPE html>
+<html lang="en-NZ">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Voice-Over">
+<title>Voice-Over Studio</title>
+<style>
+:root{--bg:#f4f1ea;--card:#fff;--ink:#1d2433;--mute:#6b7280;--accent:#ff6b3d;--rec:#e5322d;--teal:#1c9c8f;--line:#e4dfd3}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:-apple-system,system-ui,"Segoe UI",sans-serif}
+body{padding:env(safe-area-inset-top) 14px 40px}
+h1{font-size:26px;margin:14px 0 4px}
+.sub{color:var(--mute);margin:0 0 14px}
+.grid{display:grid;grid-template-columns:1fr;gap:14px}
+@media(min-width:900px){.grid{grid-template-columns:1.15fr 1fr}}
+.card{background:var(--card);border-radius:18px;padding:14px;box-shadow:0 2px 10px #0001}
+button,.btn{font:inherit;font-weight:700;border:0;border-radius:14px;padding:12px 18px;min-height:48px;background:var(--ink);color:#fff;cursor:pointer;touch-action:manipulation}
+button:disabled{opacity:.4}
+.btn.big{font-size:20px;padding:16px 24px}
+.btn.accent{background:var(--accent)}.btn.teal{background:var(--teal)}.btn.ghost{background:#eee9dd;color:var(--ink)}
+.btn.rec{background:var(--rec);font-size:20px;padding:16px 24px;width:100%}
+.btn.rec.on{animation:pulse 1s infinite}
+@keyframes pulse{50%{opacity:.65}}
+.stage{position:relative;background:#000;border-radius:14px;overflow:hidden}
+video{display:block;width:100%;max-height:52vh;background:#000}
+.empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;aspect-ratio:16/9;background:#222;color:#fff;border-radius:14px}
+#count{position:absolute;inset:0;display:none;align-items:center;justify-content:center;font-size:120px;font-weight:900;color:#fff;background:#0007}
+.transport{display:flex;gap:10px;align-items:center;margin-top:10px}
+.transport input[type=range]{flex:1;height:34px}
+.time{font-variant-numeric:tabular-nums;color:var(--mute);min-width:96px;text-align:right;font-size:14px}
+.meter{height:12px;background:#eee9dd;border-radius:8px;overflow:hidden;margin:10px 0}
+.meter i{display:block;height:100%;width:0;background:var(--teal);transition:width .05s}
+.tip{font-size:14px;color:var(--mute);margin:8px 0 0}
+h2{font-size:18px;margin:0 0 10px}
+.layer{border:2px solid var(--line);border-radius:14px;padding:10px;margin-bottom:10px}
+.lhead{display:flex;align-items:center;gap:8px;font-weight:800;margin-bottom:6px}
+.dot{width:14px;height:14px;border-radius:50%}
+.ltrack{position:relative;height:44px;background:#f7f4ec;border-radius:8px;overflow:hidden}
+.ltrack canvas{position:absolute;inset:0;width:100%;height:100%}
+.ph{position:absolute;top:0;bottom:0;width:2px;background:var(--rec);left:0;pointer-events:none}
+.lctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:8px}
+.lctl button{min-height:44px;padding:8px 14px;font-size:15px}
+.lctl .sync{display:flex;align-items:center;gap:4px;font-size:13px;color:var(--mute)}
+.lctl input[type=range]{width:90px}
+.orig .ltrack{background:repeating-linear-gradient(90deg,#e9e4d6 0 6px,#f7f4ec 6px 12px)}
+.off{opacity:.45}
+.progress{height:18px;background:#eee9dd;border-radius:10px;overflow:hidden;margin:12px 0}
+.progress i{display:block;height:100%;width:0;background:var(--accent)}
+#toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--ink);color:#fff;padding:12px 18px;border-radius:12px;display:none;max-width:90vw;z-index:9}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+#result video{max-height:40vh;margin:10px 0}
+.hide{display:none!important}
+</style>
+</head>
+<body>
+<h1>🎙️ Voice-Over Studio</h1>
+<p class="sub">Watch your video, record your voice over the top, and keep the layers you like.</p>
+
+<div class="grid">
+  <div class="card">
+    <div id="empty" class="empty">
+      <div style="font-size:48px">🎬</div>
+      <label class="btn accent big">Choose a video<input id="file" type="file" accept="video/*,.mov,.mp4,.m4v" hidden></label>
+    </div>
+    <div id="player" class="hide">
+      <div class="stage"><video id="video" playsinline webkit-playsinline preload="auto"></video><div id="count"></div></div>
+      <div class="transport">
+        <button id="toStart" class="ghost btn" title="Back to start">⏮</button>
+        <button id="playBtn" class="btn teal">▶ Play</button>
+        <input id="seek" type="range" min="0" max="1000" value="0">
+        <span class="time" id="time">0:00 / 0:00</span>
+      </div>
+      <p class="tip"><label class="btn ghost" style="font-size:14px;min-height:40px;padding:8px 12px">Choose a different video<input id="file2" type="file" accept="video/*,.mov,.mp4,.m4v" hidden></label></p>
+    </div>
+  </div>
+
+  <div class="card">
+    <button id="recBtn" class="btn rec" disabled>● Record a new layer</button>
+    <div class="meter"><i id="level"></i></div>
+    <p class="tip">🎧 Wear headphones so the microphone only hears your voice. Recording starts where the video is paused, after a 3-2-1 countdown. Tap the button again (or let the video finish) to stop.</p>
+    <h2 style="margin-top:16px">Sound layers</h2>
+    <div id="layers"></div>
+  </div>
+</div>
+
+<div class="card" style="margin-top:14px">
+  <h2>Make the new video</h2>
+  <p class="tip" style="margin:0 0 10px">The video plays through once (silently) while it is saved, so it takes as long as the video. Keep this screen open and don't lock the iPad.</p>
+  <div class="row"><button id="exportBtn" class="btn accent big" disabled>🎞️ Make my video</button><button id="cancelBtn" class="btn ghost hide">Cancel</button></div>
+  <div class="progress hide" id="prog"><i></i></div>
+  <div id="result" class="hide">
+    <video id="outVideo" controls playsinline></video>
+    <div class="row">
+      <a id="saveLink" class="btn teal" style="text-decoration:none;display:inline-flex;align-items:center">⬇ Save video</a>
+      <button id="shareBtn" class="btn accent hide">📤 Share to Mr Clark…</button>
+    </div>
+    <p class="tip">Tip: in the Share menu choose “Save Video” for Photos, “Save to Files”, AirDrop or Mail.</p>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const video=$('#video');
+const COLORS=['#ff6b3d','#1c9c8f','#7c5cff','#e5a100','#d6336c','#2f9e44'];
+let ctx,master,speaker,exportDest,origGain,workletReady=false;
+let layers=[],nextId=1,voiceCount=0,duration=0,fileBase='video',level=0;
+let session=null,exporting=false,cancelExport=false,wakeLock=null,lastUrl=null;
+
+function toast(m,ms=3500){const t=$('#toast');t.textContent=m;t.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>t.style.display='none',ms)}
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const fmt=s=>{s=Math.max(0,s||0);return Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0')};
+
+/* ---------- audio graph ---------- */
+function initAudio(){
+  if(ctx){if(ctx.state!=='running')ctx.resume();return}
+  ctx=new (window.AudioContext||window.webkitAudioContext)();
+  master=ctx.createGain();speaker=ctx.createGain();exportDest=ctx.createMediaStreamDestination();
+  master.connect(speaker);speaker.connect(ctx.destination);master.connect(exportDest);
+  const vs=ctx.createMediaElementSource(video);
+  origGain=ctx.createGain();vs.connect(origGain);origGain.connect(master);
+  origGain.gain.value=origOn?1:0;
+}
+let origOn=true;
+
+/* ---------- loading a video ---------- */
+function loadFile(f){
+  if(!f)return;
+  if(layers.length&&!confirm('Loading a new video will remove your recorded layers. Continue?'))return;
+  layers.forEach(l=>{stopLayer(l)});layers=[];voiceCount=0;renderLayers();
+  fileBase=f.name.replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'')||'video';
+  video.src=URL.createObjectURL(f);video.load();
+  $('#empty').classList.add('hide');$('#player').classList.remove('hide');
+  $('#result').classList.add('hide');
+}
+$('#file').onchange=e=>loadFile(e.target.files[0]);
+$('#file2').onchange=e=>loadFile(e.target.files[0]);
+video.addEventListener('loadedmetadata',()=>{duration=video.duration;$('#recBtn').disabled=false;$('#exportBtn').disabled=false;renderLayers()});
+video.addEventListener('error',()=>toast('This device could not play that video file.'));
+
+/* ---------- transport ---------- */
+$('#playBtn').onclick=async()=>{
+  initAudio();
+  if(video.paused){if(video.ended||video.currentTime>=duration-0.05)video.currentTime=0;try{await video.play()}catch(e){toast('Could not play: '+e.message)}}
+  else video.pause();
+};
+$('#toStart').onclick=()=>{video.currentTime=0};
+let scrubbing=false;
+$('#seek').addEventListener('input',e=>{scrubbing=true;video.currentTime=e.target.value/1000*duration});
+$('#seek').addEventListener('change',()=>{scrubbing=false});
+video.addEventListener('play',()=>$('#playBtn').textContent='⏸ Pause');
+video.addEventListener('pause',()=>$('#playBtn').textContent='▶ Play');
+video.addEventListener('playing',()=>{if(ctx)startAudio()});
+['pause','seeking','waiting'].forEach(ev=>video.addEventListener(ev,stopAudio));
+video.addEventListener('seeked',()=>{if(ctx&&!video.paused)startAudio()});
+
+/* ---------- layer playback ---------- */
+function stopLayer(l){if(l.src){try{l.src.stop()}catch(e){}try{l.src.disconnect()}catch(e){}l.src=null}}
+function stopAudio(){layers.forEach(stopLayer)}
+function playLayer(l,t){
+  stopLayer(l);
+  const off=t-l.start;let when=0,offset=off;
+  if(off<0){when=-off;offset=0}
+  if(offset>=l.buffer.duration)return;
+  const s=ctx.createBufferSource();s.buffer=l.buffer;s.connect(l.gain);
+  s.start(ctx.currentTime+when,offset);l.src=s;s.onended=()=>{if(l.src===s)l.src=null};
+}
+function startAudio(){const t=video.currentTime;layers.forEach(l=>playLayer(l,t))}
+
+/* ---------- layers UI ---------- */
+function calcPeaks(buf,n=500){
+  const d=buf.getChannelData(0),step=Math.max(1,Math.floor(d.length/n)),out=[];
+  for(let i=0;i<n;i++){let m=0;const s=i*step,e=Math.min(d.length,s+step);for(let j=s;j<e;j+=4){const a=Math.abs(d[j]);if(a>m)m=a}out.push(m)}
+  return out;
+}
+function addLayer(buffer,start){
+  voiceCount++;
+  const l={id:nextId++,name:'Voice '+voiceCount,color:COLORS[(voiceCount-1)%COLORS.length],buffer,start,muted:false,gain:ctx.createGain(),src:null,peaks:calcPeaks(buffer)};
+  l.gain.connect(master);layers.push(l);renderLayers();
+}
+function renderLayers(){
+  const box=$('#layers');
+  let h=`<div class="layer orig ${origOn?'':'off'}"><div class="lhead"><span class="dot" style="background:#999"></span>Original video sound</div>
+    <div class="ltrack"><i class="ph"></i></div>
+    <div class="lctl"><button class="ghost btn" data-act="orig">${origOn?'🔊 On — tap to switch off':'🔇 Off — tap to switch on'}</button></div></div>`;
+  for(const l of layers){
+    h+=`<div class="layer ${l.muted?'off':''}" data-id="${l.id}"><div class="lhead"><span class="dot" style="background:${l.color}"></span>${l.name}</div>
+    <div class="ltrack"><canvas></canvas><i class="ph"></i></div>
+    <div class="lctl">
+      <button class="ghost btn" data-act="mute">${l.muted?'🔇 Muted':'🔊 On'}</button>
+      <input type="range" min="0" max="200" value="${Math.round(l.gain.gain.value*100)}" data-act="vol" title="Volume">
+      <span class="sync">Sync <button class="ghost btn" data-act="early">◀</button><button class="ghost btn" data-act="late">▶</button></span>
+      <button class="btn" style="background:var(--rec)" data-act="del">🗑 Delete</button>
+    </div></div>`;
+  }
+  if(!layers.length)h+=`<p class="tip">No recorded layers yet. Press the red button to add one.</p>`;
+  box.innerHTML=h;drawTracks();
+}
+function drawTracks(){
+  document.querySelectorAll('.layer[data-id]').forEach(el=>{
+    const l=layers.find(x=>x.id==el.dataset.id);if(!l||!duration)return;
+    const c=el.querySelector('canvas'),dpr=window.devicePixelRatio||1;
+    c.width=c.clientWidth*dpr;c.height=c.clientHeight*dpr;
+    const g=c.getContext('2d');g.scale(dpr,dpr);
+    const W=c.clientWidth,H=c.clientHeight,x0=l.start/duration*W,w=l.buffer.duration/duration*W;
+    g.fillStyle=l.color;
+    const n=l.peaks.length;
+    for(let i=0;i<n;i++){const x=x0+i/n*w;if(x<-2||x>W)continue;const h=Math.max(2,Math.min(1,l.peaks[i]*2.2)*H);g.fillRect(x,(H-h)/2,Math.max(1,w/n),h)}
+  });
+}
+window.addEventListener('resize',drawTracks);
+$('#layers').addEventListener('click',e=>{
+  const b=e.target.closest('[data-act]');if(!b||b.type==='range')return;
+  const act=b.dataset.act;
+  if(act==='orig'){origOn=!origOn;if(origGain)origGain.gain.value=origOn?1:0;renderLayers();return}
+  const id=b.closest('.layer').dataset.id,l=layers.find(x=>x.id==id);if(!l)return;
+  if(act==='del'){if(!confirm('Delete '+l.name+'?'))return;stopLayer(l);l.gain.disconnect();layers=layers.filter(x=>x!==l);renderLayers()}
+  else if(act==='mute'){l.muted=!l.muted;l.gain.gain.value=l.muted?0:(l.vol??1);renderLayers()}
+  else if(act==='early'||act==='late'){l.start+=(act==='early'?-0.05:0.05);if(ctx&&!video.paused)playLayer(l,video.currentTime);drawTracks();toast((l.start>=0?'+':'')+''+(0)+'Sync moved '+(act==='early'?'earlier':'later')+' by 0.05s',1200)}
+});
+$('#layers').addEventListener('input',e=>{
+  if(e.target.dataset.act!=='vol')return;
+  const l=layers.find(x=>x.id==e.target.closest('.layer').dataset.id);if(!l)return;
+  l.vol=e.target.value/100;if(!l.muted)l.gain.gain.value=l.vol;
+});
+
+/* ---------- microphone ---------- */
+const WORKLET=`class R extends AudioWorkletProcessor{process(i){const c=i[0]&&i[0][0];if(c)this.port.postMessage(c.slice());return true}}registerProcessor('rec-proc',R);`;
+async function openMic(){
+  const stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
+  const src=ctx.createMediaStreamSource(stream);
+  const sink=ctx.createGain();sink.gain.value=0;sink.connect(ctx.destination);
+  const m={stream,chunks:[],capturing:false};
+  const onData=d=>{let p=0;for(let i=0;i<d.length;i+=8){const a=Math.abs(d[i]);if(a>p)p=a}level=Math.max(p,level*0.85);if(m.capturing)m.chunks.push(d)};
+  let node;
+  if(ctx.audioWorklet&&window.AudioWorkletNode){
+    if(!workletReady){await ctx.audioWorklet.addModule(URL.createObjectURL(new Blob([WORKLET],{type:'application/javascript'})));workletReady=true}
+    node=new AudioWorkletNode(ctx,'rec-proc',{numberOfInputs:1,numberOfOutputs:1,channelCount:1,channelCountMode:'explicit'});
+    node.port.onmessage=e=>onData(e.data);
+  }else{
+    node=ctx.createScriptProcessor(1024,1,1);
+    node.onaudioprocess=e=>onData(new Float32Array(e.inputBuffer.getChannelData(0)));
+  }
+  src.connect(node);node.connect(sink);
+  m.close=()=>{try{src.disconnect();node.disconnect();sink.disconnect()}catch(e){}stream.getTracks().forEach(t=>t.stop())};
+  return m;
+}
+
+/* ---------- recording a layer ---------- */
+$('#recBtn').onclick=()=>session?finishRecording():beginRecording();
+function setRecUI(on){const b=$('#recBtn');b.classList.toggle('on',on);b.textContent=on?'■ Stop recording':'● Record a new layer';$('#playBtn').disabled=on;$('#seek').disabled=on;$('#toStart').disabled=on;$('#exportBtn').disabled=on}
+async function beginRecording(){
+  if(exporting)return;
+  initAudio();ctx.resume();
+  // unlock video playback inside this tap (iPad needs a user gesture)
+  const unlock=video.play();video.pause();if(unlock&&unlock.catch)unlock.catch(()=>{});
+  if(video.ended||video.currentTime>=duration-0.3)video.currentTime=0;
+  let mic;
+  try{mic=await openMic()}catch(e){toast('The microphone is blocked. Allow it in Settings › Safari › Microphone, then try again.',6000);return}
+  session={mic,cancelled:false,started:false};
+  setRecUI(true);requestWake();
+  const cd=$('#count');cd.style.display='flex';
+  for(const n of [3,2,1]){cd.textContent=n;await sleep(800);if(session&&session.cancelled)break}
+  cd.style.display='none';
+  if(!session||session.cancelled){return}
+  const s=session;
+  await new Promise(res=>{
+    video.addEventListener('playing',()=>{s.mic.capturing=true;s.mic.chunks=[];s.startTime=video.currentTime;s.started=true;res()},{once:true});
+    video.play().catch(e=>{toast('Could not start the video: '+e.message);s.cancelled=true;res()});
+  });
+  if(s.cancelled){await finishRecording();return}
+  s.onEnd=()=>finishRecording();
+  video.addEventListener('ended',s.onEnd,{once:true});
+}
+async function finishRecording(){
+  const s=session;if(!s)return;
+  session=null;s.cancelled=true;
+  $('#count').style.display='none';
+  if(s.onEnd)video.removeEventListener('ended',s.onEnd);
+  s.mic.capturing=false;video.pause();
+  await sleep(120);
+  s.mic.close();
+  const total=s.mic.chunks.reduce((a,c)=>a+c.length,0);
+  setRecUI(false);releaseWake();$('#exportBtn').disabled=!duration;
+  if(!s.started||total<ctx.sampleRate*0.3){toast('Nothing was recorded.');return}
+  const arr=new Float32Array(total);let o=0;for(const c of s.mic.chunks){arr.set(c,o);o+=c.length}
+  const buf=ctx.createBuffer(1,total,ctx.sampleRate);buf.copyToChannel(arr,0);
+  const comp=(ctx.baseLatency||0)+(ctx.outputLatency||0)+0.02;
+  addLayer(buf,s.startTime-comp);
+  toast('Saved as a new layer. Press Play to listen.');
+}
+
+/* ---------- export ---------- */
+async function requestWake(){try{if(navigator.wakeLock)wakeLock=await navigator.wakeLock.request('screen')}catch(e){}}
+function releaseWake(){try{wakeLock&&wakeLock.release()}catch(e){}wakeLock=null}
+$('#cancelBtn').onclick=()=>{cancelExport=true};
+$('#exportBtn').onclick=exportVideo;
+async function exportVideo(){
+  if(exporting||!duration)return;
+  if(!window.MediaRecorder||!HTMLCanvasElement.prototype.captureStream){toast('This browser cannot save videos. Please use Safari on the iPad (iPadOS 15 or newer).',6000);return}
+  initAudio();ctx.resume();
+  exporting=true;cancelExport=false;requestWake();
+  $('#exportBtn').disabled=true;$('#recBtn').disabled=true;$('#cancelBtn').classList.remove('hide');
+  $('#prog').classList.remove('hide');$('#result').classList.add('hide');
+  const bar=$('#prog i');bar.style.width='0';
+  video.pause();stopAudio();
+  let W=video.videoWidth,H=video.videoHeight;const sc=Math.min(1,1920/Math.max(W,H));
+  W=Math.round(W*sc/2)*2;H=Math.round(H*sc/2)*2;
+  const canvas=document.createElement('canvas');canvas.width=W;canvas.height=H;
+  const g=canvas.getContext('2d');
+  const vs=canvas.captureStream(30);
+  const ms=new MediaStream([...vs.getVideoTracks(),...exportDest.stream.getAudioTracks()]);
+  const mime=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9,opus','video/webm'].find(t=>MediaRecorder.isTypeSupported(t));
+  const rec=new MediaRecorder(ms,mime?{mimeType:mime,videoBitsPerSecond:6e6,audioBitsPerSecond:160000}:{});
+  const parts=[];rec.ondataavailable=e=>{if(e.data&&e.data.size)parts.push(e.data)};
+  const stopped=new Promise(r=>rec.onstop=r);
+  speaker.gain.value=0;
+  let drawing=true;(function draw(){if(!drawing)return;g.drawImage(video,0,0,W,H);requestAnimationFrame(draw)})();
+  const timer=setInterval(()=>{bar.style.width=(video.currentTime/duration*100)+'%'},250);
+  const ended=new Promise(r=>video.addEventListener('ended',r,{once:true}));
+  let failed=null;
+  try{
+    video.currentTime=0;rec.start();
+    await video.play();
+    await Promise.race([ended,new Promise(r=>{const i=setInterval(()=>{if(cancelExport){clearInterval(i);r()}},200)})]);
+    await sleep(500);
+  }catch(e){failed=e}
+  drawing=false;clearInterval(timer);video.pause();
+  if(rec.state!=='inactive')rec.stop();
+  await stopped;
+  speaker.gain.value=1;
+  vs.getTracks().forEach(t=>t.stop());
+  exporting=false;releaseWake();
+  $('#exportBtn').disabled=false;$('#recBtn').disabled=false;$('#cancelBtn').classList.add('hide');$('#prog').classList.add('hide');
+  video.currentTime=0;
+  if(failed){toast('Could not make the video: '+failed.message,6000);return}
+  if(cancelExport){toast('Cancelled.');return}
+  const type=rec.mimeType||mime||'video/mp4';
+  const ext=/mp4/.test(type)?'mp4':'webm';
+  const blob=new Blob(parts,{type:type.split(';')[0]});
+  if(lastUrl)URL.revokeObjectURL(lastUrl);
+  lastUrl=URL.createObjectURL(blob);
+  const name=fileBase+'-new-audio.'+ext;
+  $('#outVideo').src=lastUrl;
+  const a=$('#saveLink');a.href=lastUrl;a.download=name;
+  const file=new File([blob],name,{type:blob.type});
+  const sb=$('#shareBtn');
+  if(navigator.canShare&&navigator.canShare({files:[file]})){sb.classList.remove('hide');sb.onclick=()=>navigator.share({files:[file],title:name}).catch(()=>{})}
+  else sb.classList.add('hide');
+  $('#result').classList.remove('hide');
+  $('#result').scrollIntoView({behavior:'smooth'});
+}
+
+/* ---------- UI loop ---------- */
+(function loop(){
+  if(duration){
+    const f=video.currentTime/duration;
+    document.querySelectorAll('.ph').forEach(p=>p.style.left=(f*100)+'%');
+    if(!scrubbing)$('#seek').value=f*1000;
+    $('#time').textContent=fmt(video.currentTime)+' / '+fmt(duration);
+  }
+  $('#level').style.width=Math.min(100,level*160)+'%';level*=0.9;
+  requestAnimationFrame(loop);
+})();
+window.addEventListener('beforeunload',e=>{if(layers.length){e.preventDefault();e.returnValue=''}});
+</script>
+</body>
+</html>
