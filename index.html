@@ -135,7 +135,7 @@ function loadFile(f){
 }
 async function extractOriginal(f){
   try{
-    if(f.size>400e6)throw new Error('big');
+    if(f.size>150e6)throw new Error('big');
     const ab=await f.arrayBuffer();
     const buf=await new Promise((res,rej)=>{const r=ctx.decodeAudioData(ab,res,rej);if(r&&r.then)r.then(res,rej)});
     const mono=ctx.createBuffer(1,buf.length,buf.sampleRate);
@@ -145,7 +145,7 @@ async function extractOriginal(f){
     l.gain.connect(master);layers.unshift(l);renderLayers();
   }catch(e){
     video.muted=false;noOrig=true;
-    toast("Couldn't separate this video's own sound. It will still play, but it won't be in the new video.",7000);
+    toast(f.size>150e6?'Big video: its own sound will play but will not be in the new video. A smaller file (under 150 MB) works best.':"Couldn't separate this video's own sound. It will still play, but it won't be in the new video.",8000);
   }
 }
 let noOrig=false;
