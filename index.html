@@ -65,7 +65,7 @@ h2{font-size:18px;margin:0 0 10px}
       <label class="btn accent big">Choose a video<input id="file" type="file" accept="video/*,.mov,.mp4,.m4v" hidden></label>
     </div>
     <div id="player" class="hide">
-      <div class="stage"><video id="video" playsinline webkit-playsinline preload="auto"></video><div id="count"></div></div>
+      <div class="stage"><video id="video" playsinline webkit-playsinline muted preload="auto"></video><div id="count"></div></div>
       <div class="transport">
         <button id="toStart" class="ghost btn" title="Back to start">⏮</button>
         <button id="playBtn" class="btn teal">▶ Play</button>
@@ -105,7 +105,7 @@ h2{font-size:18px;margin:0 0 10px}
 const $=s=>document.querySelector(s);
 const video=$('#video');
 const COLORS=['#ff6b3d','#1c9c8f','#7c5cff','#e5a100','#d6336c','#2f9e44'];
-let ctx,master,speaker,exportDest,origGain,workletReady=false;
+let ctx,master,speaker,exportDest,workletReady=false;
 let layers=[],nextId=1,voiceCount=0,duration=0,fileBase='video',level=0;
 let session=null,exporting=false,cancelExport=false,wakeLock=null,lastUrl=null;
 
@@ -119,22 +119,36 @@ function initAudio(){
   ctx=new (window.AudioContext||window.webkitAudioContext)();
   master=ctx.createGain();speaker=ctx.createGain();exportDest=ctx.createMediaStreamDestination();
   master.connect(speaker);speaker.connect(ctx.destination);master.connect(exportDest);
-  const vs=ctx.createMediaElementSource(video);
-  origGain=ctx.createGain();vs.connect(origGain);origGain.connect(master);
-  origGain.gain.value=origOn?1:0;
 }
-let origOn=true;
 
 /* ---------- loading a video ---------- */
 function loadFile(f){
   if(!f)return;
   if(layers.length&&!confirm('Loading a new video will remove your recorded layers. Continue?'))return;
   layers.forEach(l=>{stopLayer(l)});layers=[];voiceCount=0;renderLayers();
+  initAudio();
   fileBase=f.name.replace(/\.[^.]+$/,'').replace(/[^\w\- ]+/g,'')||'video';
   video.src=URL.createObjectURL(f);video.load();
   $('#empty').classList.add('hide');$('#player').classList.remove('hide');
   $('#result').classList.add('hide');
+  video.muted=true;extractOriginal(f);
 }
+async function extractOriginal(f){
+  try{
+    if(f.size>400e6)throw new Error('big');
+    const ab=await f.arrayBuffer();
+    const buf=await new Promise((res,rej)=>{const r=ctx.decodeAudioData(ab,res,rej);if(r&&r.then)r.then(res,rej)});
+    const mono=ctx.createBuffer(1,buf.length,buf.sampleRate);
+    const out=mono.getChannelData(0);
+    for(let c=0;c<buf.numberOfChannels;c++){const d=buf.getChannelData(c);for(let i=0;i<d.length;i++)out[i]+=d[i]/buf.numberOfChannels}
+    const l={id:nextId++,orig:true,name:'Original video sound',color:'#8a8f98',buffer:mono,start:0,muted:false,gain:ctx.createGain(),src:null,peaks:calcPeaks(mono)};
+    l.gain.connect(master);layers.unshift(l);renderLayers();
+  }catch(e){
+    video.muted=false;noOrig=true;
+    toast("Couldn't separate this video's own sound. It will still play, but it won't be in the new video.",7000);
+  }
+}
+let noOrig=false;
 $('#file').onchange=e=>loadFile(e.target.files[0]);
 $('#file2').onchange=e=>loadFile(e.target.files[0]);
 video.addEventListener('loadedmetadata',()=>{duration=video.duration;$('#recBtn').disabled=false;$('#exportBtn').disabled=false;renderLayers()});
@@ -182,20 +196,18 @@ function addLayer(buffer,start){
 }
 function renderLayers(){
   const box=$('#layers');
-  let h=`<div class="layer orig ${origOn?'':'off'}"><div class="lhead"><span class="dot" style="background:#999"></span>Original video sound</div>
-    <div class="ltrack"><i class="ph"></i></div>
-    <div class="lctl"><button class="ghost btn" data-act="orig">${origOn?'🔊 On — tap to switch off':'🔇 Off — tap to switch on'}</button></div></div>`;
+  let h='';
   for(const l of layers){
     h+=`<div class="layer ${l.muted?'off':''}" data-id="${l.id}"><div class="lhead"><span class="dot" style="background:${l.color}"></span>${l.name}</div>
     <div class="ltrack"><canvas></canvas><i class="ph"></i></div>
     <div class="lctl">
       <button class="ghost btn" data-act="mute">${l.muted?'🔇 Muted':'🔊 On'}</button>
       <input type="range" min="0" max="200" value="${Math.round(l.gain.gain.value*100)}" data-act="vol" title="Volume">
-      <span class="sync">Sync <button class="ghost btn" data-act="early">◀</button><button class="ghost btn" data-act="late">▶</button></span>
-      <button class="btn" style="background:var(--rec)" data-act="del">🗑 Delete</button>
+      ${l.orig?'':`<span class="sync">Sync <button class="ghost btn" data-act="early">◀</button><button class="ghost btn" data-act="late">▶</button></span>
+      <button class="btn" style="background:var(--rec)" data-act="del">🗑 Delete</button>`}
     </div></div>`;
   }
-  if(!layers.length)h+=`<p class="tip">No recorded layers yet. Press the red button to add one.</p>`;
+  if(!layers.some(l=>!l.orig))h+=`<p class="tip">No recorded layers yet. Press the red button to add one.</p>`;
   box.innerHTML=h;drawTracks();
 }
 function drawTracks(){
@@ -214,7 +226,6 @@ window.addEventListener('resize',drawTracks);
 $('#layers').addEventListener('click',e=>{
   const b=e.target.closest('[data-act]');if(!b||b.type==='range')return;
   const act=b.dataset.act;
-  if(act==='orig'){origOn=!origOn;if(origGain)origGain.gain.value=origOn?1:0;renderLayers();return}
   const id=b.closest('.layer').dataset.id,l=layers.find(x=>x.id==id);if(!l)return;
   if(act==='del'){if(!confirm('Delete '+l.name+'?'))return;stopLayer(l);l.gain.disconnect();layers=layers.filter(x=>x!==l);renderLayers()}
   else if(act==='mute'){l.muted=!l.muted;l.gain.gain.value=l.muted?0:(l.vol??1);renderLayers()}
